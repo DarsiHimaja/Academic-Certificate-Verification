@@ -1,0 +1,31 @@
+{
+  "name": "academic-document-verification-suite",
+  "version": "1.0.0",
+  "description": "Blockchain-Based Academic Document Forgery Detection and Verification System",
+  "scripts": {
+    "node:start": "cd blockchain && npx hardhat node",
+    "contract:deploy": "cd blockchain && npx hardhat run scripts/deploy.js --network localhost",
+    "contract:test": "cd blockchain && npx hardhat test",
+    "backend:install": "cd backend && npm install",
+    "backend:start": "cd backend && npm run dev",
+    "backend:seed": "cd backend && node scripts/seed.js",
+    "backend:test": "cd backend && npm test",
+    "backend:demo": "cd backend && node scripts/demo_tamper_and_revoke.js",
+    "frontend:install": "cd frontend && npm install",
+    "frontend:dev": "cd frontend && npm run dev",
+    "frontend:build": "cd frontend && npm run build",
+    "test:all": "npm run contract:test && npm run backend:test"
+  },
+  "keywords": [
+    "blockchain",
+    "ethereum",
+    "solidity",
+    "hardhat",
+    "ethers",
+    "sha256",
+    "academic-verification",
+    "forgery-detection"
+  ],
+  "author": "Google DeepMind Advanced Agentic Coding",
+  "license": "MIT"
+}
