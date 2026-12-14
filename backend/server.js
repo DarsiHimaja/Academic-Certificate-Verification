@@ -14,93 +14,61 @@ const app = express();
 const PORT = process.env.PORT || 5000;
 const MONGODB_URI = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/academic_verification";
 
-// Ensure uploads folder and subdirectories exist
 const uploadsDir = path.join(__dirname, "uploads");
-const certsDir = path.join(uploadsDir, "certificates");
-const qrsDir = path.join(uploadsDir, "qrcodes");
-[uploadsDir, certsDir, qrsDir].forEach((dir) => {
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
-});
+[uploadsDir, path.join(uploadsDir, "certificates"), path.join(uploadsDir, "qrcodes")]
+  .forEach(dir => { if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true }); });
 
-// Middleware
 app.use(cors({
-  origin: "*",
+  origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",").map(v => v.trim()) : "http://localhost:5173",
   methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
   allowedHeaders: ["Content-Type", "Authorization"],
 }));
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: "1mb" }));
+app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 
-// Serve static uploaded files (PDFs and QR codes)
-app.use("/uploads", express.static(path.join(__dirname, "uploads")));
-
-// Mount API routes
+// Do not expose the uploads directory as static content. PDFs are served only
+// through the authenticated, ownership-checked download endpoint.
 app.use("/api/auth", authRoutes);
 app.use("/api/certificates", certificateRoutes);
 app.use("/api/verify", verifyRoutes);
 
-// System Health & Diagnostics route
 app.get("/api/health", async (req, res) => {
   const mongoStatus = mongoose.connection.readyState === 1 ? "CONNECTED" : "DISCONNECTED";
-  const blockchainStatus = await blockchainService.checkConnection();
-
+  let blockchainStatus = { connected: false };
+  try { blockchainStatus = await blockchainService.checkConnection(); } catch (_) {}
   return res.status(200).json({
-    status: "ONLINE",
-    timestamp: new Date().toISOString(),
+    status: "ONLINE", timestamp: new Date().toISOString(),
     services: {
       mongoDatabase: mongoStatus,
       blockchainNode: blockchainStatus.connected ? "CONNECTED" : "DISCONNECTED",
       contractAddress: blockchainService.contractAddress || "NOT_CONFIGURED",
     },
-    blockchainDetails: blockchainStatus,
   });
 });
 
-// Global 404 handler for undefined API routes
-app.use((req, res, next) => {
-  res.status(404).json({
-    success: false,
-    message: `API route ${req.method} ${req.originalUrl} not found`,
-  });
-});
-
-// Global Error Handler
+app.use((req, res) => res.status(404).json({ success: false, message: "API route not found" }));
 app.use((err, req, res, next) => {
-  console.error("Unhandled Server Error:", err);
-  const statusCode = err.statusCode || 500;
+  console.error("Unhandled Server Error:", err.message);
+  const statusCode = err.statusCode || err.status || 500;
   return res.status(statusCode).json({
     success: false,
-    message: err.message || "Internal Server Error",
-    error: process.env.NODE_ENV === "development" ? err.stack : undefined,
+    message: statusCode >= 500 ? "Internal server error" : err.message,
   });
 });
 
-// Connect to MongoDB & Start Server
 if (process.env.NODE_ENV !== "test") {
-  mongoose
-    .connect(MONGODB_URI)
+  mongoose.connect(MONGODB_URI)
     .then(async () => {
-      console.log(`[MongoDB] Connected successfully to: ${MONGODB_URI}`);
-
-      // Check blockchain connection on startup
+      console.log("[MongoDB] Connected successfully");
       const bc = await blockchainService.checkConnection();
       if (bc.connected) {
-        console.log(`[Blockchain] Connected to Hardhat network (ChainId: ${bc.chainId}, Block: ${bc.blockNumber})`);
-        console.log(`[Blockchain] Issuer Wallet: ${bc.issuerAddress}`);
-        console.log(`[Blockchain] Contract Address: ${bc.contractAddress || "Pending deployment"}`);
+        console.log(`[Blockchain] Connected (ChainId: ${bc.chainId}, Block: ${bc.blockNumber})`);
       } else {
-        console.warn(`[Blockchain] Warning: Node not reachable at ${process.env.BLOCKCHAIN_RPC_URL}`);
+        console.warn("[Blockchain] Node is not reachable");
       }
-
-      app.listen(PORT, () => {
-        console.log(`>>> Academic Document Verification Server running on http://localhost:${PORT}`);
-      });
+      app.listen(PORT, () => console.log(`Academic Verification API running on port ${PORT}`));
     })
-    .catch((err) => {
-      console.error("[MongoDB] Connection failure:", err.message);
-    });
+    .catch(err => console.error("[MongoDB] Connection failure:", err.message));
 }
 
 module.exports = app;
